@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System.Text.RegularExpressions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans.Providers;
 using Orleans.Providers.Streams.Common;
@@ -7,7 +8,7 @@ using Orleans.Streams;
 
 namespace Orleans_MemoryStream_LostMessage
 {
-    public class AutoChemMemoryAdapterFactory<TSerializer> : IQueueAdapterFactory, IQueueAdapter, IQueueAdapterCache
+    public partial class AutoChemMemoryAdapterFactory<TSerializer> : IQueueAdapterFactory, IQueueAdapter, IQueueAdapterCache
         where TSerializer : class, IMemoryMessageBodySerializer
     {
         private readonly MemoryAdapterFactory<TSerializer> _memoryAdapterFactory;
@@ -168,8 +169,10 @@ namespace Orleans_MemoryStream_LostMessage
                     _logger.LogWarning($"Cache miss detected for stream {_streamId}, low token: {exception.Low}, high token: {exception.High}. Recreating cursor to recover from the cache miss.");
 
                     // start from the entry at the low token, which is the first entry we know is still in the cache.
+                    // start from the entry at the low token, which is the first entry we know is still in the cache.
+                    var match = SequenceNumberEventIndexRegex().Match(exception.Low);
                     var tokenParsed = long.TryParse(exception.Low, out var lowTokenLong);
-                    var lowToken = tokenParsed ? new EventSequenceTokenV2(lowTokenLong) : null;
+                    var lowToken = match.Success ? new EventSequenceToken(long.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value)) : null;
                     // Recreate the cursor to recover from the cache miss
                     _queueCacheCursor = _queueCache.GetCacheCursor(_streamId, lowToken);
 
@@ -187,5 +190,7 @@ namespace Orleans_MemoryStream_LostMessage
                 _queueCacheCursor.Refresh(token);
             }
         }
+        [GeneratedRegex(@"SeqNum=(\d+), EventIndex=(\d+)")]
+        private static partial Regex SequenceNumberEventIndexRegex();
     }
 }
